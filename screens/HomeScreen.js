@@ -2,12 +2,14 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
 import { useEmergency } from '../context/EmergencyContext';
 import { useShakeDetector } from '../hooks/useShakeDetector';
+import { isBackgroundDetectionAvailable } from '../services/backgroundTask';
 
 const HomeScreen = ({ navigation }) => {
   const { contacts, isMonitoring, toggleMonitoring, triggerEmergencyAlert, sensitivity, updateSensitivity } = useEmergency();
+  // When the native service is available it handles shakes in foreground and background.
   const { setSensitivity, sensitivityLevels } = useShakeDetector({
     onShakeDetected: triggerEmergencyAlert,
-    enabled: isMonitoring,
+    enabled: isMonitoring && !isBackgroundDetectionAvailable,
     sensitivity: sensitivity
   });
 
@@ -78,7 +80,7 @@ const HomeScreen = ({ navigation }) => {
         {/* Test Emergency Alert Button */}
         <TouchableOpacity
           style={styles.emergencyButton}
-          onPress={triggerEmergencyAlert}
+          onPress={() => triggerEmergencyAlert()}
         >
           <Text style={styles.emergencyButtonText}>Test Emergency Alert</Text>
         </TouchableOpacity>

@@ -1,85 +1,108 @@
 import * as Location from 'expo-location';
 import * as SMS from 'expo-sms';
 import { Linking, Alert } from 'react-native';
+import {
+  sendNativeSMS,
+  makeNativePhoneCall,
+  isNativeDispatcherAvailable,
+  requestEmergencyPermissions,
+} from '../nativeModules/EmergencyDispatcherNative';
+import { buildEmergencyMessage, describeDispatchResult, withTimeout } from './emergencyMessage';
 
-export const triggerEmergencyAlert = async (smsContacts, callContacts) => {
+const LOCATION_TIMEOUT_MS = 10000;
+
+const getEmergencyLocation = async () => {
   try {
-    // Step 1: Check if we have contacts
-    if ((!smsContacts || smsContacts.length === 0) && (!callContacts || callContacts.length === 0)) {
-      Alert.alert('Error', 'No emergency contacts saved. Please add contacts first.');
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') return null;
+  } catch (error) {
+    console.log('Location permission request failed:', error.message);
+    return null;
+  }
+
+  try {
+    const position = await withTimeout(
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      LOCATION_TIMEOUT_MS,
+      'GPS fix'
+    );
+    return position.coords;
+  } catch (error) {
+    console.log('Fresh GPS fix unavailable, using last known location:', error.message);
+    try {
+      const last = await Location.getLastKnownPositionAsync();
+      return last ? last.coords : null;
+    } catch {
+      return null;
+    }
+  }
+};
+
+// Fallbacks for builds without the native module (e.g. Expo Go); these open the
+// SMS composer / dialer and therefore need the user to confirm.
+const fallbackSMS = async (phoneNumbers, message) => {
+  if (!(await SMS.isAvailableAsync())) throw new Error('SMS not available on this device');
+  await SMS.sendSMSAsync(phoneNumbers, message);
+  return null;
+};
+
+const fallbackCall = (phoneNumber) => Linking.openURL(`tel:${phoneNumber}`);
+
+export const triggerEmergencyAlert = async (smsContacts, callContacts, { silent = false } = {}) => {
+  try {
+    const smsNumbers = (smsContacts || []).map((contact) => contact.phone);
+    const callNumber = callContacts && callContacts.length > 0 ? callContacts[0].phone : null;
+
+    if (smsNumbers.length === 0 && !callNumber) {
+      if (!silent) Alert.alert('Error', 'No emergency contacts saved. Please add contacts first.');
       return { success: false, error: 'No contacts available' };
     }
 
-    // Step 2: Request location permissions
-    console.log('Requesting location permissions...');
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    
-    if (status !== 'granted') {
-      Alert.alert('Permission Denied', 'Location permission is required for emergency alerts.');
-      return { success: false, error: 'Location permission denied' };
+    const useNative = isNativeDispatcherAvailable;
+    if (useNative) {
+      await requestEmergencyPermissions();
+    } else {
+      console.warn('Native dispatcher unavailable - falling back to SMS composer and dialer (requires user interaction).');
     }
 
-    // Step 3: Get high-accuracy GPS coordinates
-    console.log('Getting current location...');
-    const location = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High,
-    });
+    const coords = await getEmergencyLocation();
+    const message = buildEmergencyMessage(coords);
+    console.log('Dispatching emergency alert:', message);
 
-    const { latitude, longitude } = location.coords;
-    console.log(`Location obtained: ${latitude}, ${longitude}`);
+    // Both are started without awaiting each other: the SMS is handed to the radio first,
+    // then the call is placed while SMS delivery confirmations arrive in the background.
+    const smsPromise = smsNumbers.length > 0
+      ? (useNative ? sendNativeSMS(smsNumbers, message) : fallbackSMS(smsNumbers, message))
+      : Promise.resolve(null);
+    const callPromise = callNumber
+      ? (useNative ? makeNativePhoneCall(callNumber) : fallbackCall(callNumber))
+      : Promise.resolve(null);
 
-    // Step 4: Format SMS message with Google Maps link
-    const googleMapsUrl = `https://maps.google.com/?q=${latitude},${longitude}`;
-    const message = `EMERGENCY ALERT! I need urgent help. My current location: ${googleMapsUrl}`;
-    console.log('Message formatted:', message);
+    const [smsOutcome, callOutcome] = await Promise.allSettled([smsPromise, callPromise]);
 
-    // Step 5: Check SMS availability
-    const isAvailable = await SMS.isAvailableAsync();
-    if (!isAvailable) {
-      Alert.alert('SMS Not Available', 'SMS is not available on this device.');
-      return { success: false, error: 'SMS not available' };
+    const smsResult = smsOutcome.status === 'fulfilled' ? smsOutcome.value : null;
+    const smsError = smsOutcome.status === 'rejected' ? smsOutcome.reason?.message || String(smsOutcome.reason) : null;
+    const callError = callOutcome.status === 'rejected' ? callOutcome.reason?.message || String(callOutcome.reason) : null;
+
+    console.log('Emergency dispatch result:', { smsResult, smsError, callError });
+
+    if (!silent && useNative) {
+      Alert.alert(
+        smsError || callError ? 'Emergency Alert (partial)' : 'Emergency Alert Sent',
+        describeDispatchResult({ smsResult, smsError, callNumber, callError, hasLocation: !!coords })
+      );
     }
 
-    // Step 6: Send SMS to SMS contacts (don't await to allow phone call to trigger)
-    if (smsContacts && smsContacts.length > 0) {
-      const phoneNumbers = smsContacts.map(contact => contact.phone);
-      console.log('Sending SMS to:', phoneNumbers);
-
-      SMS.sendSMSAsync(phoneNumbers, message).then(({ result }) => {
-        console.log('SMS result:', result);
-      }).catch(error => {
-        console.error('SMS error:', error);
-      });
-    }
-
-    // Step 7: Trigger phone call to call contacts
-    if (callContacts && callContacts.length > 0) {
-      // Use first call contact
-      const callContact = callContacts[0];
-      
-      // Format phone number - remove any spaces or special chars
-      let phoneNumber = callContact.phone.replace(/\D/g, '');
-      
-      // Convert 03XXXXXXXXX to +923XXXXXXXXX for international format
-      if (phoneNumber.startsWith('03')) {
-        phoneNumber = '+92' + phoneNumber.substring(1);
-      }
-      
-      const phoneUrl = `tel:${phoneNumber}`;
-      console.log('Opening dialer with URL:', phoneUrl);
-      
-      try {
-        await Linking.openURL(phoneUrl);
-      } catch (error) {
-        console.error('Failed to open dialer:', error);
-      }
-    }
-
-    return { success: true, location: { latitude, longitude } };
-
+    return {
+      success: !smsError && !callError,
+      location: coords ? { latitude: coords.latitude, longitude: coords.longitude } : null,
+      smsResult,
+      smsError,
+      callError,
+    };
   } catch (error) {
     console.error('Emergency alert error:', error);
-    Alert.alert('Error', `Failed to send emergency alert: ${error.message}`);
+    if (!silent) Alert.alert('Error', `Failed to send emergency alert: ${error.message}`);
     return { success: false, error: error.message };
   }
 };
