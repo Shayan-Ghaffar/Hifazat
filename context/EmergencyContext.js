@@ -115,6 +115,23 @@ export const EmergencyProvider = ({ children }) => {
     saveContacts(newContacts);
   };
 
+  const updateContact = (id, name, phone) => {
+    const phoneRegex = /^(03[0-9]{9}|(\+92)?3[0-9]{9})$/;
+    if (!name.trim() || !phone.trim()) {
+      return { success: false, error: 'Please enter both name and phone number' };
+    }
+    if (!phoneRegex.test(phone.trim())) {
+      return { success: false, error: 'Invalid phone number format. Use 03XXXXXXXXX or +923XXXXXXXXX' };
+    }
+    const newContacts = contacts.map((contact) =>
+      contact.id === id
+        ? { ...contact, name: name.trim(), phone: phone.trim() }
+        : contact
+    );
+    saveContacts(newContacts);
+    return { success: true };
+  };
+
   const setPrimaryContact = (id) => {
     const newContacts = contacts.map(contact => ({
       ...contact,
@@ -215,6 +232,7 @@ export const EmergencyProvider = ({ children }) => {
         isMonitoring,
         sensitivity,
         addContact,
+        updateContact,
         removeContact,
         setPrimaryContact,
         toggleSMSContact,

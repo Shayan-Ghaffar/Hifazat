@@ -1,343 +1,257 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Switch } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useEmergency } from '../context/EmergencyContext';
 import { useShakeDetector } from '../hooks/useShakeDetector';
 import { isBackgroundDetectionAvailable } from '../services/backgroundTask';
+import { useTheme, spacing, type, radius, hitSlop } from '../theme';
+import ShakeHero from '../components/ShakeHero';
+import SegmentedControl from '../components/SegmentedControl';
+import PressableScale from '../components/PressableScale';
 
 const HomeScreen = ({ navigation }) => {
-  const { contacts, isMonitoring, toggleMonitoring, triggerEmergencyAlert, sensitivity, updateSensitivity } = useEmergency();
-  // When the native service is available it handles shakes in foreground and background.
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const {
+    contacts,
+    isMonitoring,
+    toggleMonitoring,
+    triggerEmergencyAlert,
+    sensitivity,
+    updateSensitivity,
+  } = useEmergency();
+
   const { setSensitivity, sensitivityLevels } = useShakeDetector({
     onShakeDetected: triggerEmergencyAlert,
     enabled: isMonitoring && !isBackgroundDetectionAvailable,
-    sensitivity: sensitivity
+    sensitivity,
   });
 
+  const onToggleMonitoring = async () => {
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    await toggleMonitoring();
+  };
+
+  const onTestAlert = async () => {
+    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    await triggerEmergencyAlert();
+  };
+
   return (
-    <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Header */}
-        <Text style={styles.appName}>Hifazat</Text>
-        <Text style={styles.tagline}>Your Personal Safety Guardian</Text>
-
-        {/* Status Indicator */}
-        <View style={[
-          styles.statusContainer,
-          isMonitoring ? styles.statusActive : styles.statusInactive
-        ]}>
-          <View style={[
-            styles.statusDot,
-            isMonitoring ? styles.statusDotActive : styles.statusDotInactive
-          ]} />
-          <Text style={[
-            styles.statusText,
-            isMonitoring ? styles.statusTextActive : styles.statusTextInactive
-          ]}>
-            {isMonitoring ? 'Hifazat Active (Monitoring)' : 'Hifazat Inactive'}
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: spacing.md, paddingBottom: insets.bottom + spacing.xl },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Animated.View entering={FadeInDown.duration(420)} style={styles.brandBlock}>
+          <Text style={[type.caption, { color: colors.textSecondary, textAlign: 'center' }]}>
+            Personal safety guardian
           </Text>
-        </View>
+        </Animated.View>
 
-        {/* Monitoring Toggle */}
-        <View style={styles.toggleContainer}>
-          <Text style={styles.toggleLabel}>Emergency Monitoring</Text>
-          <Switch
-            value={isMonitoring}
-            onValueChange={toggleMonitoring}
-            trackColor={{ false: '#374151', true: '#10B981' }}
-            thumbColor={isMonitoring ? '#34D399' : '#9CA3AF'}
-          />
-        </View>
+        <Animated.View entering={FadeInDown.delay(60).duration(420)}>
+          <ShakeHero colors={colors} isMonitoring={isMonitoring} />
+        </Animated.View>
 
-        {/* Sensitivity Selector */}
-        {isMonitoring && (
-          <View style={styles.sensitivityContainer}>
-            <Text style={styles.sensitivityLabel}>Shake Sensitivity</Text>
-            <View style={styles.sensitivityButtons}>
-              {sensitivityLevels.map((level) => (
-                <TouchableOpacity
-                  key={level}
-                  style={[
-                    styles.sensitivityButton,
-                    sensitivity === level && styles.sensitivityButtonActive
-                  ]}
-                  onPress={() => {
-                    setSensitivity(level);
-                    updateSensitivity(level);
-                  }}
-                >
-                  <Text style={[
-                    styles.sensitivityButtonText,
-                    sensitivity === level && styles.sensitivityButtonTextActive
-                  ]}>
-                    {level}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        )}
-
-        {/* Test Emergency Alert Button */}
-        <TouchableOpacity
-          style={styles.emergencyButton}
-          onPress={() => triggerEmergencyAlert()}
+        <Animated.View
+          entering={FadeInDown.delay(120).duration(420)}
+          style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.border }]}
         >
-          <Text style={styles.emergencyButtonText}>Test Emergency Alert</Text>
-        </TouchableOpacity>
+          <View style={styles.row}>
+            <View style={styles.rowText}>
+              <Text style={[type.bodyMedium, { color: colors.text }]}>Emergency monitoring</Text>
+              <Text style={[type.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                Keeps shake detection alive in the background
+              </Text>
+            </View>
+            <Switch
+              value={isMonitoring}
+              onValueChange={onToggleMonitoring}
+              trackColor={{ false: colors.surfaceMuted, true: colors.success }}
+              thumbColor={colors.surface}
+              accessibilityLabel="Toggle emergency monitoring"
+            />
+          </View>
 
-        {isMonitoring && (
-          <Text style={styles.shakeHint}>
-            High sensitivity: a short shake is enough. Keep “Hifazat Active” in notifications. Allow location “all the time” when prompted so SMS includes a map link.
-          </Text>
-        )}
+          {isMonitoring && (
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          )}
 
-        {/* Quick Contacts List */}
-        <View style={styles.contactsSection}>
+          {isMonitoring && (
+            <View>
+              <Text style={[type.label, { color: colors.textSecondary, marginBottom: spacing.sm }]}>
+                Shake sensitivity
+              </Text>
+              <SegmentedControl
+                options={sensitivityLevels}
+                value={sensitivity}
+                colors={colors}
+                accessibilityLabel="Shake sensitivity"
+                onChange={(level) => {
+                  setSensitivity(level);
+                  updateSensitivity(level);
+                }}
+              />
+              <Text style={[type.caption, { color: colors.textTertiary, marginTop: spacing.sm }]}>
+                High reacts to a short shake. Low needs a stronger motion.
+              </Text>
+            </View>
+          )}
+        </Animated.View>
+
+        <Animated.View entering={FadeInDown.delay(180).duration(420)}>
+          <PressableScale
+            onPress={onTestAlert}
+            accessibilityLabel="Test emergency alert"
+            style={[styles.emergencyButton, { backgroundColor: colors.danger }]}
+          >
+            <Text style={[type.label, { color: colors.onDanger, letterSpacing: 0.6 }]}>
+              TEST EMERGENCY ALERT
+            </Text>
+          </PressableScale>
+        </Animated.View>
+
+        <Animated.View
+          entering={FadeInDown.delay(240).duration(420)}
+          style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Emergency Contacts</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('Contacts')}>
-              <Text style={styles.manageLink}>Manage</Text>
-            </TouchableOpacity>
+            <Text style={[type.headline, { color: colors.text }]}>Emergency contacts</Text>
+            <PressableScale
+              hitSlop={hitSlop}
+              onPress={() => {
+                Haptics.selectionAsync();
+                navigation.navigate('Contacts');
+              }}
+              accessibilityLabel="Manage emergency contacts"
+            >
+              <Text style={[type.label, { color: colors.primary }]}>Manage</Text>
+            </PressableScale>
           </View>
 
           {contacts.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No contacts added</Text>
-              <TouchableOpacity
-                style={styles.addFirstButton}
+            <View style={styles.empty}>
+              <Text style={[type.body, { color: colors.textSecondary, textAlign: 'center' }]}>
+                No trusted contacts yet
+              </Text>
+              <PressableScale
                 onPress={() => navigation.navigate('Contacts')}
+                style={[styles.secondaryButton, { backgroundColor: colors.primaryMuted }]}
+                accessibilityLabel="Add first emergency contact"
               >
-                <Text style={styles.addFirstButtonText}>Add First Contact</Text>
-              </TouchableOpacity>
+                <Text style={[type.label, { color: colors.primary }]}>Add first contact</Text>
+              </PressableScale>
             </View>
           ) : (
-            contacts.map((contact) => (
-              <View key={contact.id} style={styles.contactItem}>
-                <View style={styles.contactInfo}>
-                  <Text style={styles.contactName}>{contact.name}</Text>
-                  <Text style={styles.contactPhone}>{contact.phone}</Text>
+            contacts.map((contact, index) => (
+              <View
+                key={contact.id}
+                style={[
+                  styles.contactRow,
+                  index < contacts.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[type.bodyMedium, { color: colors.text }]}>{contact.name}</Text>
+                  <Text style={[type.caption, { color: colors.textSecondary }]} selectable>
+                    {contact.phone}
+                  </Text>
                 </View>
-                {contact.isPrimary && (
-                  <View style={styles.primaryBadge}>
-                    <Text style={styles.primaryBadgeText}>Primary</Text>
-                  </View>
-                )}
+                <View style={styles.chips}>
+                  {contact.forSMS && (
+                    <View style={[styles.chip, { backgroundColor: colors.primaryMuted }]}>
+                      <Text style={[type.micro, { color: colors.primary }]}>SMS</Text>
+                    </View>
+                  )}
+                  {contact.forCall && (
+                    <View style={[styles.chip, { backgroundColor: colors.successMuted }]}>
+                      <Text style={[type.micro, { color: colors.success }]}>CALL</Text>
+                    </View>
+                  )}
+                </View>
               </View>
             ))
           )}
-        </View>
+        </Animated.View>
       </ScrollView>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#111827',
-  },
+  container: { flex: 1 },
   scrollContent: {
-    padding: 24,
-    paddingTop: 60,
+    paddingHorizontal: spacing.lg,
   },
-  appName: {
-    fontSize: 48,
-    fontWeight: 'bold',
-    color: '#EF4444',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  tagline: {
-    fontSize: 16,
-    color: '#9CA3AF',
-    textAlign: 'center',
-    marginBottom: 32,
-  },
-  statusContainer: {
-    flexDirection: 'row',
+  brandBlock: {
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 24,
+    marginBottom: spacing.sm,
   },
-  statusActive: {
-    backgroundColor: 'rgba(16, 185, 129, 0.2)',
-    borderWidth: 2,
-    borderColor: '#10B981',
+  panel: {
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md,
+    marginBottom: spacing.md,
   },
-  statusInactive: {
-    backgroundColor: 'rgba(107, 114, 128, 0.2)',
-    borderWidth: 2,
-    borderColor: '#6B7280',
-  },
-  statusDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginRight: 12,
-  },
-  statusDotActive: {
-    backgroundColor: '#10B981',
-  },
-  statusDotInactive: {
-    backgroundColor: '#6B7280',
-  },
-  statusText: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  statusTextActive: {
-    color: '#10B981',
-  },
-  statusTextInactive: {
-    color: '#6B7280',
-  },
-  toggleContainer: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1F2937',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 24,
+    gap: spacing.md,
+    minHeight: 52,
   },
-  toggleLabel: {
-    fontSize: 16,
-    color: '#F9FAFB',
-    fontWeight: '500',
-  },
-  sensitivityContainer: {
-    backgroundColor: '#1F2937',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 24,
-  },
-  sensitivityLabel: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    marginBottom: 12,
-  },
-  sensitivityButtons: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  sensitivityButton: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: '#374151',
-    marginHorizontal: 4,
-    alignItems: 'center',
-  },
-  sensitivityButtonActive: {
-    backgroundColor: '#3B82F6',
-  },
-  sensitivityButtonText: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    fontWeight: '600',
-  },
-  sensitivityButtonTextActive: {
-    color: '#FFFFFF',
+  rowText: { flex: 1 },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: spacing.md,
   },
   emergencyButton: {
-    backgroundColor: '#EF4444',
-    padding: 20,
-    borderRadius: 12,
+    minHeight: 56,
+    borderRadius: radius.md,
     alignItems: 'center',
-    marginBottom: 32,
-    borderWidth: 2,
-    borderColor: '#DC2626',
-  },
-  emergencyButtonText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  shakeHint: {
-    fontSize: 13,
-    color: '#9CA3AF',
-    textAlign: 'center',
-    marginTop: -16,
-    marginBottom: 24,
-    lineHeight: 18,
-  },
-  contactsSection: {
-    backgroundColor: '#1F2937',
-    borderRadius: 12,
-    padding: 16,
+    justifyContent: 'center',
+    marginBottom: spacing.md,
   },
   sectionHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  empty: {
     alignItems: 'center',
-    marginBottom: 16,
+    paddingVertical: spacing.lg,
+    gap: spacing.md,
   },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#F9FAFB',
-  },
-  manageLink: {
-    fontSize: 14,
-    color: '#3B82F6',
-    fontWeight: '600',
-  },
-  emptyState: {
+  secondaryButton: {
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.full,
     alignItems: 'center',
-    paddingVertical: 24,
+    justifyContent: 'center',
   },
-  emptyText: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginBottom: 12,
-  },
-  addFirstButton: {
-    backgroundColor: '#3B82F6',
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 8,
-  },
-  addFirstButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  contactItem: {
+  contactRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#374151',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 8,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
   },
-  contactInfo: {
-    flex: 1,
+  chips: {
+    flexDirection: 'row',
+    gap: spacing.xs,
   },
-  contactName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#F9FAFB',
-    marginBottom: 4,
-  },
-  contactPhone: {
-    fontSize: 14,
-    color: '#9CA3AF',
-  },
-  primaryBadge: {
-    backgroundColor: '#F59E0B',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  primaryBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#FFFFFF',
+  chip: {
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
   },
 });
 

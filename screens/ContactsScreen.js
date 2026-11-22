@@ -3,343 +3,413 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   TextInput,
   ScrollView,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useEmergency } from '../context/EmergencyContext';
+import { useTheme, spacing, type, radius, hitSlop } from '../theme';
+import PressableScale from '../components/PressableScale';
 
-const ContactsScreen = ({ navigation }) => {
-  const { contacts, addContact, removeContact, setPrimaryContact, toggleSMSContact, toggleCallContact } = useEmergency();
+const ContactsScreen = () => {
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const {
+    contacts,
+    addContact,
+    updateContact,
+    removeContact,
+    setPrimaryContact,
+    toggleSMSContact,
+    toggleCallContact,
+  } = useEmergency();
+
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [editingId, setEditingId] = useState(null);
 
-  const handleAddContact = () => {
+  const resetForm = () => {
+    setName('');
+    setPhone('');
+    setEditingId(null);
+  };
+
+  const handleSubmit = async () => {
     if (!name.trim() || !phone.trim()) {
-      Alert.alert('Error', 'Please enter both name and phone number');
+      Alert.alert('Missing details', 'Please enter both name and phone number');
       return;
     }
 
-    const result = addContact(name, phone);
-    
+    const result = editingId
+      ? updateContact(editingId, name, phone)
+      : addContact(name, phone);
+
     if (result.success) {
-      setName('');
-      setPhone('');
-      Alert.alert('Success', 'Contact added successfully');
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      resetForm();
     } else {
-      Alert.alert('Error', result.error);
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert('Could not save', result.error);
     }
   };
 
-  const handleRemoveContact = (contact) => {
-    Alert.alert(
-      'Remove Contact',
-      `Are you sure you want to remove ${contact.name}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () => removeContact(contact.id),
-        },
-      ]
-    );
+  const beginEdit = (contact) => {
+    Haptics.selectionAsync();
+    setEditingId(contact.id);
+    setName(contact.name);
+    setPhone(contact.phone);
   };
 
-  const handleSetPrimary = (contact) => {
-    setPrimaryContact(contact.id);
-    Alert.alert('Success', `${contact.name} set as primary contact`);
+  const handleRemoveContact = (contact) => {
+    Alert.alert('Remove contact', `Remove ${contact.name} from your emergency list?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          if (editingId === contact.id) resetForm();
+          removeContact(contact.id);
+          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        },
+      },
+    ]);
   };
 
   return (
-    <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Header */}
-        <Text style={styles.screenTitle}>Emergency Contacts</Text>
-        <Text style={styles.screenSubtitle}>
-          Add up to 3 contacts. Enable SMS on any of them (messages send to all at once). Enable Call on only one.
-        </Text>
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: spacing.md, paddingBottom: insets.bottom + spacing.xl },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <Animated.View entering={FadeInDown.duration(400)}>
+          <Text style={[type.title, { color: colors.text }]}>Trusted people</Text>
+          <Text style={[type.body, { color: colors.textSecondary, marginTop: spacing.xs }]}>
+            Save up to 3 contacts. SMS can go to everyone you enable. Call goes to one person only.
+          </Text>
+        </Animated.View>
 
-        {/* Add Contact Form */}
-        <View style={styles.formContainer}>
-          <Text style={styles.formLabel}>Contact Name</Text>
+        <Animated.View
+          entering={FadeInDown.delay(60).duration(400)}
+          style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <Text style={[type.label, { color: colors.textSecondary }]}>
+            {editingId ? 'Edit contact' : 'Add contact'}
+          </Text>
+
+          <Text style={[type.caption, styles.fieldLabel, { color: colors.textSecondary }]}>Name</Text>
           <TextInput
-            style={styles.input}
-            placeholder="Enter name"
-            placeholderTextColor="#6B7280"
+            style={[
+              styles.input,
+              type.body,
+              {
+                backgroundColor: colors.surfaceMuted,
+                color: colors.text,
+                borderColor: colors.border,
+              },
+            ]}
+            placeholder="e.g. Amna"
+            placeholderTextColor={colors.textTertiary}
             value={name}
             onChangeText={setName}
+            accessibilityLabel="Contact name"
+            autoCapitalize="words"
+            returnKeyType="next"
           />
 
-          <Text style={styles.formLabel}>Phone Number</Text>
+          <Text style={[type.caption, styles.fieldLabel, { color: colors.textSecondary }]}>
+            Phone number
+          </Text>
           <TextInput
-            style={styles.input}
+            style={[
+              styles.input,
+              type.body,
+              {
+                backgroundColor: colors.surfaceMuted,
+                color: colors.text,
+                borderColor: colors.border,
+              },
+            ]}
             placeholder="03XXXXXXXXX"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={colors.textTertiary}
             value={phone}
             onChangeText={setPhone}
             keyboardType="phone-pad"
             maxLength={13}
+            accessibilityLabel="Contact phone number"
           />
 
-          <TouchableOpacity
+          <View style={styles.formActions}>
+            {editingId && (
+              <PressableScale
+                onPress={resetForm}
+                style={[styles.ghostButton, { borderColor: colors.border }]}
+                accessibilityLabel="Cancel editing"
+              >
+                <Text style={[type.label, { color: colors.textSecondary }]}>Cancel</Text>
+              </PressableScale>
+            )}
+            <PressableScale
+              onPress={handleSubmit}
+              disabled={!editingId && contacts.length >= 3}
+              accessibilityLabel={editingId ? 'Save contact changes' : 'Add contact'}
+              style={[
+                styles.primaryButton,
+                {
+                  backgroundColor:
+                    !editingId && contacts.length >= 3 ? colors.surfaceMuted : colors.primary,
+                  flex: 1,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  type.label,
+                  {
+                    color:
+                      !editingId && contacts.length >= 3 ? colors.textTertiary : colors.onPrimary,
+                  },
+                ]}
+              >
+                {!editingId && contacts.length >= 3
+                  ? 'Maximum 3 contacts'
+                  : editingId
+                    ? 'Save changes'
+                    : 'Add contact'}
+              </Text>
+            </PressableScale>
+          </View>
+          <Text style={[type.caption, { color: colors.textTertiary, marginTop: spacing.sm }]}>
+            Use 03XXXXXXXXX or +923XXXXXXXXX
+          </Text>
+        </Animated.View>
+
+        <Text style={[type.headline, { color: colors.text, marginBottom: spacing.sm }]}>
+          Saved ({contacts.length}/3)
+        </Text>
+
+        {contacts.length === 0 ? (
+          <View
             style={[
-              styles.addButton,
-              contacts.length >= 3 && styles.addButtonDisabled,
+              styles.empty,
+              { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
-            onPress={handleAddContact}
-            disabled={contacts.length >= 3}
           >
-            <Text style={styles.addButtonText}>
-              {contacts.length >= 3 ? 'Maximum 3 Contacts' : 'Add Contact'}
+            <Text style={[type.body, { color: colors.textSecondary, textAlign: 'center' }]}>
+              Your emergency list is empty. Add someone you trust.
             </Text>
-          </TouchableOpacity>
-
-          <Text style={styles.hintText}>
-            Format: 03XXXXXXXXX or +923XXXXXXXXX
-          </Text>
-        </View>
-
-        {/* Contacts List */}
-        <View style={styles.contactsListContainer}>
-          <Text style={styles.listTitle}>
-            Saved Contacts ({contacts.length}/3)
-          </Text>
-
-          {contacts.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No contacts added yet</Text>
-            </View>
-          ) : (
-            contacts.map((contact) => (
-              <View key={contact.id} style={styles.contactCard}>
-                <View style={styles.contactInfo}>
-                  <Text style={styles.contactName}>{contact.name}</Text>
-                  <Text style={styles.contactPhone}>{contact.phone}</Text>
-                  {contact.isPrimary && (
-                    <View style={styles.primaryBadge}>
-                      <Text style={styles.primaryBadgeText}>Primary Contact</Text>
-                    </View>
-                  )}
+          </View>
+        ) : (
+          contacts.map((contact, index) => (
+            <Animated.View
+              key={contact.id}
+              layout={LinearTransition.springify()}
+              entering={FadeInDown.delay(80 + index * 40).duration(360)}
+              style={[
+                styles.contactCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: editingId === contact.id ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <View style={styles.contactHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[type.headline, { color: colors.text }]}>{contact.name}</Text>
+                  <Text style={[type.caption, { color: colors.textSecondary }]} selectable>
+                    {contact.phone}
+                  </Text>
                 </View>
-
-                <View style={styles.contactToggles}>
-                  <TouchableOpacity
-                    style={[
-                      styles.toggleButton,
-                      contact.forSMS && styles.toggleButtonActive
-                    ]}
-                    onPress={() => toggleSMSContact(contact.id)}
-                  >
-                    <Text style={[
-                      styles.toggleButtonText,
-                      contact.forSMS && styles.toggleButtonTextActive
-                    ]}>
-                      SMS
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.toggleButton,
-                      contact.forCall && styles.toggleButtonActive
-                    ]}
-                    onPress={() => toggleCallContact(contact.id)}
-                  >
-                    <Text style={[
-                      styles.toggleButtonText,
-                      contact.forCall && styles.toggleButtonTextActive
-                    ]}>
-                      Call
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.contactActions}>
-                  {!contact.isPrimary && (
-                    <TouchableOpacity
-                      style={styles.actionButton}
-                      onPress={() => handleSetPrimary(contact)}
-                    >
-                      <Text style={styles.actionButtonText}>Set Primary</Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    style={[styles.actionButton, styles.deleteButton]}
-                    onPress={() => handleRemoveContact(contact)}
-                  >
-                    <Text style={[styles.actionButtonText, styles.deleteButtonText]}>
-                      Remove
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                {contact.isPrimary && (
+                  <View style={[styles.badge, { backgroundColor: colors.warningMuted }]}>
+                    <Text style={[type.micro, { color: colors.warning }]}>PRIMARY</Text>
+                  </View>
+                )}
               </View>
-            ))
-          )}
-        </View>
+
+              <View style={styles.toggleRow}>
+                <PressableScale
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    toggleSMSContact(contact.id);
+                  }}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: !!contact.forSMS }}
+                  accessibilityLabel={`SMS for ${contact.name}`}
+                  style={[
+                    styles.toggleChip,
+                    {
+                      backgroundColor: contact.forSMS ? colors.primaryMuted : colors.surfaceMuted,
+                      borderColor: contact.forSMS ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      type.label,
+                      { color: contact.forSMS ? colors.primary : colors.textSecondary },
+                    ]}
+                  >
+                    SMS
+                  </Text>
+                </PressableScale>
+                <PressableScale
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    toggleCallContact(contact.id);
+                  }}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: !!contact.forCall }}
+                  accessibilityLabel={`Call for ${contact.name}`}
+                  style={[
+                    styles.toggleChip,
+                    {
+                      backgroundColor: contact.forCall ? colors.successMuted : colors.surfaceMuted,
+                      borderColor: contact.forCall ? colors.success : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      type.label,
+                      { color: contact.forCall ? colors.success : colors.textSecondary },
+                    ]}
+                  >
+                    Call
+                  </Text>
+                </PressableScale>
+              </View>
+
+              <View style={styles.actions}>
+                {!contact.isPrimary && (
+                  <PressableScale
+                    hitSlop={hitSlop}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setPrimaryContact(contact.id);
+                    }}
+                    accessibilityLabel={`Set ${contact.name} as primary`}
+                  >
+                    <Text style={[type.label, { color: colors.textSecondary }]}>Set primary</Text>
+                  </PressableScale>
+                )}
+                <PressableScale
+                  hitSlop={hitSlop}
+                  onPress={() => beginEdit(contact)}
+                  accessibilityLabel={`Edit ${contact.name}`}
+                >
+                  <Text style={[type.label, { color: colors.primary }]}>Edit</Text>
+                </PressableScale>
+                <PressableScale
+                  hitSlop={hitSlop}
+                  onPress={() => handleRemoveContact(contact)}
+                  accessibilityLabel={`Remove ${contact.name}`}
+                >
+                  <Text style={[type.label, { color: colors.danger }]}>Remove</Text>
+                </PressableScale>
+              </View>
+            </Animated.View>
+          ))
+        )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#111827',
-  },
+  container: { flex: 1 },
   scrollContent: {
-    padding: 24,
-    paddingTop: 60,
+    paddingHorizontal: spacing.lg,
   },
-  screenTitle: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#F9FAFB',
-    marginBottom: 8,
+  panel: {
+    marginTop: spacing.lg,
+    marginBottom: spacing.lg,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md,
   },
-  screenSubtitle: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    marginBottom: 32,
-  },
-  formContainer: {
-    backgroundColor: '#1F2937',
-    padding: 20,
-    borderRadius: 12,
-    marginBottom: 24,
-  },
-  formLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#F9FAFB',
-    marginBottom: 8,
-    marginTop: 12,
+  fieldLabel: {
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
   },
   input: {
-    backgroundColor: '#374151',
-    color: '#F9FAFB',
-    fontSize: 16,
-    padding: 14,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#4B5563',
+    minHeight: 48,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  addButton: {
-    backgroundColor: '#3B82F6',
-    padding: 16,
-    borderRadius: 8,
+  formActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  primaryButton: {
+    minHeight: 48,
+    borderRadius: radius.md,
     alignItems: 'center',
-    marginTop: 20,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
   },
-  addButtonDisabled: {
-    backgroundColor: '#4B5563',
-  },
-  addButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  hintText: {
-    fontSize: 12,
-    color: '#6B7280',
-    textAlign: 'center',
-    marginTop: 12,
-  },
-  contactsListContainer: {
-    marginBottom: 24,
-  },
-  listTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#F9FAFB',
-    marginBottom: 16,
-  },
-  emptyState: {
-    backgroundColor: '#1F2937',
-    padding: 32,
-    borderRadius: 12,
+  ghostButton: {
+    minHeight: 48,
+    borderRadius: radius.md,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  emptyText: {
-    fontSize: 14,
-    color: '#6B7280',
+  empty: {
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.xl,
+    alignItems: 'center',
   },
   contactCard: {
-    backgroundColor: '#1F2937',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
   },
-  contactInfo: {
-    marginBottom: 8,
-  },
-  contactToggles: {
+  contactHeader: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
   },
-  toggleButton: {
+  badge: {
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  toggleChip: {
     flex: 1,
-    padding: 8,
-    borderRadius: 6,
-    backgroundColor: '#374151',
+    minHeight: 44,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  toggleButtonActive: {
-    backgroundColor: '#10B981',
-  },
-  toggleButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#9CA3AF',
-  },
-  toggleButtonTextActive: {
-    color: '#FFFFFF',
-  },
-  contactName: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#F9FAFB',
-    marginBottom: 4,
-  },
-  contactPhone: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    marginBottom: 8,
-  },
-  primaryBadge: {
-    backgroundColor: '#F59E0B',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  primaryBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  contactActions: {
+  actions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: 8,
-  },
-  actionButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 6,
-    backgroundColor: '#374151',
-  },
-  actionButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#F9FAFB',
-  },
-  deleteButton: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-  },
-  deleteButtonText: {
-    color: '#EF4444',
+    gap: spacing.lg,
   },
 });
 

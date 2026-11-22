@@ -2,17 +2,20 @@
   "expo": {
     "name": "Hifazat",
     "slug": "pucit-rn-starter",
-    "version": "1.2.0",
+    "version": "1.3.1",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "icon": "./assets/icon.png",
     "splash": {
+      "image": "./assets/logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F7F8FA"
+      "backgroundColor": "#FFFFFF"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "pk.edu.pucit.rnstarter"
+      "bundleIdentifier": "pk.edu.pucit.rnstarter",
+      "icon": "./assets/icon.png"
     },
     "android": {
       "permissions": [
@@ -32,14 +35,20 @@
       ],
       "package": "edu.pucit.rnstarter",
       "adaptiveIcon": {
-        "backgroundColor": "#F7F8FA"
-      }
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "icon": "./assets/icon.png"
     },
-    "plugins": [],
+    "plugins": [
+      "expo-font",
+      "expo-image"
+    ],
     "extra": {
       "eas": {
-        "projectId": "cf3a67ca-eb6d-41c3-b398-6479d707d83e"
+        "projectId": "bf1dd153-d234-46a8-8c27-d7600510612f"
       }
-    }
+    },
+    "owner": "shayanghaffar"
   }
 }
