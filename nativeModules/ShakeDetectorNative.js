@@ -41,3 +41,16 @@ export const syncNativeEmergencyContacts = (smsNumbers, callNumber) => {
     console.error('Error syncing emergency contacts to native:', error);
   }
 };
+
+/** Ask Android not to kill the foreground service while the screen is locked. */
+export const requestIgnoreBatteryOptimizations = async () => {
+  if (!isNativeShakeAvailable || !ShakeDetectorModule.requestIgnoreBatteryOptimizations) {
+    return false;
+  }
+  try {
+    return await ShakeDetectorModule.requestIgnoreBatteryOptimizations();
+  } catch (error) {
+    console.error('Battery optimization request failed:', error);
+    return false;
+  }
+};

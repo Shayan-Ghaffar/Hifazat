@@ -1,4 +1,5 @@
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import * as Location from 'expo-location';
 
 const { EmergencyDispatcherModule } = NativeModules;
 
@@ -18,13 +19,20 @@ export const makeNativePhoneCall = (phoneNumber) => {
   return EmergencyDispatcherModule.makePhoneCall(phoneNumber);
 };
 
+export const getNativeBestLocation = async (timeoutMs = 12000) => {
+  if (!isNativeDispatcherAvailable || !EmergencyDispatcherModule.getBestLocation) {
+    return null;
+  }
+  return EmergencyDispatcherModule.getBestLocation(timeoutMs);
+};
+
 /**
  * Requests every runtime permission the silent SMS / auto-call / background flow needs.
- * Returns { sms, call, location } booleans.
+ * Returns { sms, call, location, backgroundLocation } booleans.
  */
 export const requestEmergencyPermissions = async () => {
   if (Platform.OS !== 'android') {
-    return { sms: false, call: false, location: false };
+    return { sms: false, call: false, location: false, backgroundLocation: false };
   }
 
   const P = PermissionsAndroid.PERMISSIONS;
@@ -41,10 +49,23 @@ export const requestEmergencyPermissions = async () => {
 
   const results = await PermissionsAndroid.requestMultiple(wanted);
   const granted = (permission) => results[permission] === PermissionsAndroid.RESULTS.GRANTED;
+  const location = granted(P.ACCESS_FINE_LOCATION) || granted(P.ACCESS_COARSE_LOCATION);
+
+  let backgroundLocation = false;
+  if (location) {
+    try {
+      // Must be requested after foreground location is already granted (Android 10+).
+      const bg = await Location.requestBackgroundPermissionsAsync();
+      backgroundLocation = bg.status === 'granted';
+    } catch (error) {
+      console.log('Background location permission skipped:', error.message);
+    }
+  }
 
   return {
     sms: granted(P.SEND_SMS),
     call: granted(P.CALL_PHONE),
-    location: granted(P.ACCESS_FINE_LOCATION) || granted(P.ACCESS_COARSE_LOCATION),
+    location,
+    backgroundLocation,
   };
 };

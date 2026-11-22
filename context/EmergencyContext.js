@@ -86,13 +86,15 @@ export const EmergencyProvider = ({ children }) => {
       return { success: false, error: 'Invalid phone number format. Use 03XXXXXXXXX or +923XXXXXXXXX' };
     }
 
+    const hasCallContact = contacts.some((c) => c.forCall);
     const newContact = {
       id: Date.now().toString(),
       name: name.trim(),
       phone: phone.trim(),
       isPrimary: contacts.length === 0,
+      // SMS can go to all 3; call is exclusive to one contact.
       forSMS: true,
-      forCall: true
+      forCall: !hasCallContact,
     };
 
     const newContacts = [...contacts, newContact];
@@ -101,10 +103,14 @@ export const EmergencyProvider = ({ children }) => {
   };
 
   const removeContact = (id) => {
-    const newContacts = contacts.filter(contact => contact.id !== id);
-    // If primary was removed, make first contact primary
-    if (newContacts.length > 0 && !newContacts.some(c => c.isPrimary)) {
+    const newContacts = contacts.filter((contact) => contact.id !== id);
+    if (newContacts.length > 0 && !newContacts.some((c) => c.isPrimary)) {
       newContacts[0].isPrimary = true;
+    }
+    // Keep exactly one call target if we still have contacts.
+    if (newContacts.length > 0 && !newContacts.some((c) => c.forCall)) {
+      const primary = newContacts.find((c) => c.isPrimary) || newContacts[0];
+      primary.forCall = true;
     }
     saveContacts(newContacts);
   };
@@ -118,44 +124,24 @@ export const EmergencyProvider = ({ children }) => {
   };
 
   const toggleSMSContact = (id) => {
-    const contact = contacts.find(c => c.id === id);
+    const contact = contacts.find((c) => c.id === id);
     if (!contact) return;
 
-    // If turning on, turn off for all other contacts
-    if (!contact.forSMS) {
-      const newContacts = contacts.map(c => ({
-        ...c,
-        forSMS: c.id === id
-      }));
-      saveContacts(newContacts);
-    } else {
-      // If turning off, just toggle this one
-      const newContacts = contacts.map(c => ({
-        ...c,
-        forSMS: c.id === id ? false : c.forSMS
-      }));
-      saveContacts(newContacts);
-    }
+    // Independent per-contact toggle — all 3 can receive SMS asynchronously.
+    saveContacts(
+      contacts.map((c) => (c.id === id ? { ...c, forSMS: !c.forSMS } : c))
+    );
   };
 
   const toggleCallContact = (id) => {
-    const contact = contacts.find(c => c.id === id);
+    const contact = contacts.find((c) => c.id === id);
     if (!contact) return;
 
-    // If turning on, turn off for all other contacts
+    // Exactly one call target: selecting a contact turns the others off.
     if (!contact.forCall) {
-      const newContacts = contacts.map(c => ({
-        ...c,
-        forCall: c.id === id
-      }));
-      saveContacts(newContacts);
+      saveContacts(contacts.map((c) => ({ ...c, forCall: c.id === id })));
     } else {
-      // If turning off, just toggle this one
-      const newContacts = contacts.map(c => ({
-        ...c,
-        forCall: c.id === id ? false : c.forCall
-      }));
-      saveContacts(newContacts);
+      saveContacts(contacts.map((c) => (c.id === id ? { ...c, forCall: false } : c)));
     }
   };
 
@@ -188,6 +174,11 @@ export const EmergencyProvider = ({ children }) => {
       }
       if (!granted.location) {
         Alert.alert('Location Disabled', 'Alerts will be sent without your location until location permission is allowed.');
+      } else if (!granted.backgroundLocation) {
+        Alert.alert(
+          'Allow Location All the Time',
+          'Open Settings → Apps → Hifazat → Permissions → Location → Allow all the time. Otherwise locked-screen alerts may not include a map link.'
+        );
       }
       syncEmergencyContacts(getSMSContacts(), getCallContacts());
       const started = await startBackgroundShakeDetection(sensitivity);

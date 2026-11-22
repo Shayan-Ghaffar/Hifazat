@@ -56,4 +56,29 @@ class EmergencyDispatcherModule(reactContext: ReactApplicationContext) : ReactCo
             promise.reject("CALL_ERROR", e.message, e)
         }
     }
+
+    @ReactMethod
+    fun getBestLocation(timeoutMs: Double, promise: Promise) {
+        Thread {
+            try {
+                val location = EmergencyActions.getBestLocation(
+                    reactApplicationContext,
+                    timeoutMs.toLong().coerceIn(3_000L, 30_000L)
+                )
+                if (location == null) {
+                    promise.resolve(null)
+                    return@Thread
+                }
+                val map = Arguments.createMap()
+                map.putDouble("latitude", location.latitude)
+                map.putDouble("longitude", location.longitude)
+                map.putDouble("accuracy", location.accuracy.toDouble())
+                map.putDouble("timestamp", location.time.toDouble())
+                promise.resolve(map)
+            } catch (e: Exception) {
+                android.util.Log.e("EmergencyDispatcher", "Error in getBestLocation", e)
+                promise.reject("LOCATION_ERROR", e.message, e)
+            }
+        }.start()
+    }
 }

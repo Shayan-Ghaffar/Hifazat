@@ -7,12 +7,16 @@ import {
   stopNativeShakeDetection,
   setNativeSensitivity,
   syncNativeEmergencyContacts,
+  requestIgnoreBatteryOptimizations,
 } from '../nativeModules/ShakeDetectorNative';
 
 export const isBackgroundDetectionAvailable = isNativeShakeAvailable;
 
-export const startBackgroundShakeDetection = (sensitivity = 'Medium') =>
-  startNativeShakeDetection(sensitivity);
+export const startBackgroundShakeDetection = async (sensitivity = 'Medium') => {
+  // Without this, many OEMs pause the accelerometer / kill the service when locked.
+  await requestIgnoreBatteryOptimizations();
+  return startNativeShakeDetection(sensitivity);
+};
 
 export const stopBackgroundShakeDetection = () => stopNativeShakeDetection();
 

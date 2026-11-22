@@ -58,7 +58,7 @@ const ContactsScreen = ({ navigation }) => {
         {/* Header */}
         <Text style={styles.screenTitle}>Emergency Contacts</Text>
         <Text style={styles.screenSubtitle}>
-          Add up to 3 trusted contacts who will receive alerts
+          Add up to 3 contacts. Enable SMS on any of them (messages send to all at once). Enable Call on only one.
         </Text>
 
         {/* Add Contact Form */}

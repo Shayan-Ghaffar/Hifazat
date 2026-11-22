@@ -1,6 +1,9 @@
 package edu.pucit.rnstarter
 
 import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -65,5 +68,30 @@ class ShakeDetectorModule(reactContext: ReactApplicationContext) : ReactContextB
     fun setEmergencyContacts(smsNumbers: ReadableArray, callNumber: String?) {
         val numbers = (0 until smsNumbers.size()).mapNotNull { smsNumbers.getString(it) }
         EmergencyActions.saveContacts(reactApplicationContext, numbers, callNumber)
+    }
+
+    /**
+     * Opens the system dialog so the OS won't kill Hifazat while the screen is locked.
+     * Returns true if already exempt, false if the dialog was shown.
+     */
+    @ReactMethod
+    fun requestIgnoreBatteryOptimizations(promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val pm = context.getSystemService(PowerManager::class.java)
+            if (pm != null && pm.isIgnoringBatteryOptimizations(context.packageName)) {
+                promise.resolve(true)
+                return
+            }
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            promise.resolve(false)
+        } catch (e: Exception) {
+            android.util.Log.e("ShakeDetectorModule", "Battery optimization request failed", e)
+            promise.reject("BATTERY_OPT_ERROR", e.message, e)
+        }
     }
 }

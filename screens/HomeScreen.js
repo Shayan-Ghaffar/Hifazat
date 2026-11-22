@@ -85,6 +85,12 @@ const HomeScreen = ({ navigation }) => {
           <Text style={styles.emergencyButtonText}>Test Emergency Alert</Text>
         </TouchableOpacity>
 
+        {isMonitoring && (
+          <Text style={styles.shakeHint}>
+            High sensitivity: a short shake is enough. Keep “Hifazat Active” in notifications. Allow location “all the time” when prompted so SMS includes a map link.
+          </Text>
+        )}
+
         {/* Quick Contacts List */}
         <View style={styles.contactsSection}>
           <View style={styles.sectionHeader}>
@@ -250,6 +256,14 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     textTransform: 'uppercase',
     letterSpacing: 1,
+  },
+  shakeHint: {
+    fontSize: 13,
+    color: '#9CA3AF',
+    textAlign: 'center',
+    marginTop: -16,
+    marginBottom: 24,
+    lineHeight: 18,
   },
   contactsSection: {
     backgroundColor: '#1F2937',

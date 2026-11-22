@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "PUCIT RN Starter",
+    "name": "Hifazat",
     "slug": "pucit-rn-starter",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -26,6 +26,7 @@
         "READ_PHONE_STATE",
         "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "WAKE_LOCK",
         "VIBRATE"
       ],
@@ -34,9 +35,7 @@
         "backgroundColor": "#F7F8FA"
       }
     },
-    "plugins": [
-      "expo-sqlite"
-    ],
+    "plugins": [],
     "extra": {
       "eas": {
         "projectId": "cf3a67ca-eb6d-41c3-b398-6479d707d83e"

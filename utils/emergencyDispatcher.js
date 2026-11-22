@@ -4,25 +4,53 @@ import { Linking, Alert } from 'react-native';
 import {
   sendNativeSMS,
   makeNativePhoneCall,
+  getNativeBestLocation,
   isNativeDispatcherAvailable,
   requestEmergencyPermissions,
 } from '../nativeModules/EmergencyDispatcherNative';
 import { buildEmergencyMessage, describeDispatchResult, withTimeout } from './emergencyMessage';
 
-const LOCATION_TIMEOUT_MS = 10000;
+const LOCATION_TIMEOUT_MS = 12000;
 
 const getEmergencyLocation = async () => {
   try {
+    const servicesOn = await Location.hasServicesEnabledAsync();
+    if (!servicesOn) {
+      console.log('Location services disabled on device');
+    }
+  } catch (_) {
+    // ignore
+  }
+
+  try {
     const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') return null;
+    if (status !== 'granted') {
+      console.log('Foreground location permission denied');
+      return null;
+    }
   } catch (error) {
     console.log('Location permission request failed:', error.message);
     return null;
   }
 
+  // Prefer the native multi-provider lookup (same path as shake dispatch).
+  if (isNativeDispatcherAvailable) {
+    try {
+      const native = await getNativeBestLocation(LOCATION_TIMEOUT_MS);
+      if (native && Number.isFinite(native.latitude) && Number.isFinite(native.longitude)) {
+        return { latitude: native.latitude, longitude: native.longitude };
+      }
+    } catch (error) {
+      console.log('Native location failed, trying expo-location:', error.message);
+    }
+  }
+
   try {
     const position = await withTimeout(
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        mayShowUserSettingsDialog: true,
+      }),
       LOCATION_TIMEOUT_MS,
       'GPS fix'
     );
@@ -30,7 +58,10 @@ const getEmergencyLocation = async () => {
   } catch (error) {
     console.log('Fresh GPS fix unavailable, using last known location:', error.message);
     try {
-      const last = await Location.getLastKnownPositionAsync();
+      const last = await Location.getLastKnownPositionAsync({
+        maxAge: 30 * 60 * 1000,
+        requiredAccuracy: 1000,
+      });
       return last ? last.coords : null;
     } catch {
       return null;
@@ -38,8 +69,6 @@ const getEmergencyLocation = async () => {
   }
 };
 
-// Fallbacks for builds without the native module (e.g. Expo Go); these open the
-// SMS composer / dialer and therefore need the user to confirm.
 const fallbackSMS = async (phoneNumbers, message) => {
   if (!(await SMS.isAvailableAsync())) throw new Error('SMS not available on this device');
   await SMS.sendSMSAsync(phoneNumbers, message);
@@ -69,8 +98,6 @@ export const triggerEmergencyAlert = async (smsContacts, callContacts, { silent 
     const message = buildEmergencyMessage(coords);
     console.log('Dispatching emergency alert:', message);
 
-    // Both are started without awaiting each other: the SMS is handed to the radio first,
-    // then the call is placed while SMS delivery confirmations arrive in the background.
     const smsPromise = smsNumbers.length > 0
       ? (useNative ? sendNativeSMS(smsNumbers, message) : fallbackSMS(smsNumbers, message))
       : Promise.resolve(null);
@@ -84,7 +111,7 @@ export const triggerEmergencyAlert = async (smsContacts, callContacts, { silent 
     const smsError = smsOutcome.status === 'rejected' ? smsOutcome.reason?.message || String(smsOutcome.reason) : null;
     const callError = callOutcome.status === 'rejected' ? callOutcome.reason?.message || String(callOutcome.reason) : null;
 
-    console.log('Emergency dispatch result:', { smsResult, smsError, callError });
+    console.log('Emergency dispatch result:', { smsResult, smsError, callError, coords });
 
     if (!silent && useNative) {
       Alert.alert(

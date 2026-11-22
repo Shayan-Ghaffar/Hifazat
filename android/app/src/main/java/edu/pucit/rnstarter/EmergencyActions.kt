@@ -45,11 +45,15 @@ object EmergencyActions {
     private const val EXTRA_BATCH = "batch"
     private const val EXTRA_NUMBER = "number"
     private const val SMS_RESULT_TIMEOUT_MS = 30_000L
-    private const val FRESH_LOCATION_MAX_AGE_MS = 60_000L
+    private const val FRESH_LOCATION_MAX_AGE_MS = 5 * 60_000L
+    private const val CACHED_LOCATION_MAX_AGE_MS = 30 * 60_000L
 
     private const val PREFS_NAME = "hifazat_emergency"
     private const val KEY_SMS_NUMBERS = "sms_numbers"
     private const val KEY_CALL_NUMBER = "call_number"
+    private const val KEY_CACHED_LAT = "cached_lat"
+    private const val KEY_CACHED_LNG = "cached_lng"
+    private const val KEY_CACHED_LOC_TIME = "cached_loc_time"
     const val KEY_MONITORING = "monitoring"
     const val KEY_SENSITIVITY = "sensitivity"
 
@@ -296,70 +300,152 @@ object EmergencyActions {
         Log.i(TAG, "Call placed to $number")
     }
 
+    fun cacheLocation(context: Context, location: Location) {
+        prefs(context).edit()
+            .putLong(KEY_CACHED_LAT, java.lang.Double.doubleToRawLongBits(location.latitude))
+            .putLong(KEY_CACHED_LNG, java.lang.Double.doubleToRawLongBits(location.longitude))
+            .putLong(KEY_CACHED_LOC_TIME, location.time.takeIf { it > 0 } ?: System.currentTimeMillis())
+            .apply()
+    }
+
+    fun readCachedLocation(context: Context): Location? {
+        val p = prefs(context)
+        if (!p.contains(KEY_CACHED_LAT) || !p.contains(KEY_CACHED_LNG)) return null
+        val time = p.getLong(KEY_CACHED_LOC_TIME, 0L)
+        if (System.currentTimeMillis() - time > CACHED_LOCATION_MAX_AGE_MS) return null
+        return Location("hifazat-cache").apply {
+            latitude = java.lang.Double.longBitsToDouble(p.getLong(KEY_CACHED_LAT, 0L))
+            longitude = java.lang.Double.longBitsToDouble(p.getLong(KEY_CACHED_LNG, 0L))
+            this.time = time
+        }
+    }
+
     /** Blocking; must not be called on the main thread. */
     @SuppressLint("MissingPermission")
     fun getBestLocation(context: Context, timeoutMs: Long): Location? {
         val appContext = context.applicationContext
         val hasFine = hasPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION)
         val hasCoarse = hasPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (!hasFine && !hasCoarse) return null
+        if (!hasFine && !hasCoarse) {
+            Log.w(TAG, "No location permission")
+            return readCachedLocation(appContext)
+        }
 
-        val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return readCachedLocation(appContext)
+
         val providers = try {
             lm.getProviders(true)
         } catch (e: Exception) {
             emptyList<String>()
         }
 
-        var lastKnown: Location? = null
+        var bestKnown: Location? = null
         for (provider in providers) {
             val loc = try {
                 lm.getLastKnownLocation(provider)
             } catch (e: Exception) {
                 null
             } ?: continue
-            if (lastKnown == null || loc.time > lastKnown.time) lastKnown = loc
+            if (bestKnown == null || isBetterLocation(loc, bestKnown)) bestKnown = loc
         }
-        if (lastKnown != null && System.currentTimeMillis() - lastKnown.time < FRESH_LOCATION_MAX_AGE_MS) {
-            return lastKnown
+        val cached = readCachedLocation(appContext)
+        if (cached != null && (bestKnown == null || isBetterLocation(cached, bestKnown))) {
+            bestKnown = cached
         }
 
-        val provider = when {
-            hasFine && LocationManager.GPS_PROVIDER in providers -> LocationManager.GPS_PROVIDER
-            LocationManager.NETWORK_PROVIDER in providers -> LocationManager.NETWORK_PROVIDER
-            else -> providers.firstOrNull { it != LocationManager.PASSIVE_PROVIDER }
-        } ?: return lastKnown
+        // Fresh enough already — skip waiting on GPS.
+        if (bestKnown != null && System.currentTimeMillis() - bestKnown.time < FRESH_LOCATION_MAX_AGE_MS) {
+            cacheLocation(appContext, bestKnown)
+            return bestKnown
+        }
+
+        val candidates = linkedSetOf<String>()
+        if (hasFine && LocationManager.GPS_PROVIDER in providers) candidates.add(LocationManager.GPS_PROVIDER)
+        if (LocationManager.NETWORK_PROVIDER in providers) candidates.add(LocationManager.NETWORK_PROVIDER)
+        if (LocationManager.PASSIVE_PROVIDER in providers) candidates.add(LocationManager.PASSIVE_PROVIDER)
+        providers.filter { it != LocationManager.PASSIVE_PROVIDER }.forEach { candidates.add(it) }
+
+        if (candidates.isEmpty()) {
+            Log.w(TAG, "No enabled location providers")
+            return bestKnown
+        }
 
         val latch = CountDownLatch(1)
         val fresh = AtomicReference<Location?>(null)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val signal = CancellationSignal()
-                lm.getCurrentLocation(provider, signal, ContextCompat.getMainExecutor(appContext)) { loc ->
-                    fresh.set(loc)
-                    latch.countDown()
-                }
-                if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) signal.cancel()
-            } else {
-                val listener = object : LocationListener {
-                    override fun onLocationChanged(location: Location) {
-                        fresh.set(location)
-                        latch.countDown()
-                    }
+        val signals = mutableListOf<CancellationSignal>()
+        val listeners = mutableListOf<LocationListener>()
 
-                    @Deprecated("Deprecated in Android")
-                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-                    override fun onProviderEnabled(provider: String) {}
-                    override fun onProviderDisabled(provider: String) {}
-                }
-                @Suppress("DEPRECATION")
-                lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-                lm.removeUpdates(listener)
+        fun consider(loc: Location?) {
+            if (loc == null) return
+            val current = fresh.get()
+            if (current == null || isBetterLocation(loc, current)) {
+                fresh.set(loc)
+                // Take the first usable fix quickly; keep waiting only if it's very coarse.
+                if (loc.accuracy > 0 && loc.accuracy <= 100f) latch.countDown()
             }
+        }
+
+        try {
+            for (provider in candidates) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val signal = CancellationSignal()
+                        signals.add(signal)
+                        lm.getCurrentLocation(provider, signal, ContextCompat.getMainExecutor(appContext)) { loc ->
+                            consider(loc)
+                            if (fresh.get() != null) latch.countDown()
+                        }
+                    } else {
+                        val listener = object : LocationListener {
+                            override fun onLocationChanged(location: Location) {
+                                consider(location)
+                                latch.countDown()
+                            }
+
+                            @Deprecated("Deprecated in Android")
+                            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                            override fun onProviderEnabled(provider: String) {}
+                            override fun onProviderDisabled(provider: String) {}
+                        }
+                        listeners.add(listener)
+                        @Suppress("DEPRECATION")
+                        lm.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Location request failed for $provider", e)
+                }
+            }
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
             Log.w(TAG, "Fresh location request failed", e)
+        } finally {
+            signals.forEach { it.cancel() }
+            listeners.forEach { listener ->
+                try {
+                    lm.removeUpdates(listener)
+                } catch (_: Exception) {
+                }
+            }
         }
-        return fresh.get() ?: lastKnown
+
+        val result = fresh.get() ?: bestKnown
+        if (result != null) cacheLocation(appContext, result)
+        Log.i(TAG, if (result != null) {
+            "Location resolved lat=${result.latitude} lng=${result.longitude} acc=${result.accuracy}"
+        } else {
+            "Location unresolved"
+        })
+        return result
+    }
+
+    private fun isBetterLocation(candidate: Location, current: Location): Boolean {
+        val timeDelta = candidate.time - current.time
+        if (timeDelta > 2 * 60_000L) return true
+        if (timeDelta < -2 * 60_000L) return false
+        val accuracyDelta = candidate.accuracy - current.accuracy
+        if (accuracyDelta < 0) return true
+        if (timeDelta > 0 && accuracyDelta < 200f) return true
+        return timeDelta > 0 && !current.hasAccuracy()
     }
 }
