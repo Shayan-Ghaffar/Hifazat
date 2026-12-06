@@ -12,8 +12,8 @@
 -keep class com.facebook.react.turbomodule.** { *; }
 
 # Add any project specific keep options here:
--keep class edu.pucit.rnstarter.** { *; }
--keepclassmembers class edu.pucit.rnstarter.** { *; }
+-keep class com.gfn.hifazat.** { *; }
+-keepclassmembers class com.gfn.hifazat.** { *; }
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.swmansion.worklets.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }

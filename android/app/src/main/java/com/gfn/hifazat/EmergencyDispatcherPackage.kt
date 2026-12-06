@@ -1,4 +1,4 @@
-package edu.pucit.rnstarter
+package com.gfn.hifazat
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule

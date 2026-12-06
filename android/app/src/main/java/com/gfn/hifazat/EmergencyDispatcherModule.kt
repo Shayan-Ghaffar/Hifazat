@@ -1,4 +1,4 @@
-package edu.pucit.rnstarter
+package com.gfn.hifazat
 
 import android.Manifest
 import com.facebook.react.bridge.Arguments

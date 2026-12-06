@@ -1,4 +1,4 @@
-package edu.pucit.rnstarter
+package com.gfn.hifazat
 
 import android.os.Build
 import android.os.Bundle

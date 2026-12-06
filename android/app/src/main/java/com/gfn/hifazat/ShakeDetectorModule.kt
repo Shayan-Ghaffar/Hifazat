@@ -1,4 +1,4 @@
-package edu.pucit.rnstarter
+package com.gfn.hifazat
 
 import android.content.Intent
 import android.net.Uri

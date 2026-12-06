@@ -33,7 +33,7 @@
         "WAKE_LOCK",
         "VIBRATE"
       ],
-      "package": "edu.pucit.rnstarter",
+      "package": "com.gfn.hifazat",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"

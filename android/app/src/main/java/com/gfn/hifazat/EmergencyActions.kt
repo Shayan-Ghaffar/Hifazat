@@ -1,4 +1,4 @@
-package edu.pucit.rnstarter
+package com.gfn.hifazat
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object EmergencyActions {
     private const val TAG = "HifazatEmergency"
-    private const val ACTION_SMS_SENT = "edu.pucit.rnstarter.HIFAZAT_SMS_SENT"
+    private const val ACTION_SMS_SENT = "com.gfn.hifazat.HIFAZAT_SMS_SENT"
     private const val EXTRA_BATCH = "batch"
     private const val EXTRA_NUMBER = "number"
     private const val SMS_RESULT_TIMEOUT_MS = 30_000L

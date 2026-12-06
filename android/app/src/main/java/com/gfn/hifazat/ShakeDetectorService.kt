@@ -1,4 +1,4 @@
-package edu.pucit.rnstarter
+package com.gfn.hifazat
 
 import android.Manifest
 import android.app.Notification
@@ -58,10 +58,10 @@ class ShakeDetectorService : Service(), SensorEventListener {
         private const val TAG = "ShakeDetectorService"
         const val CHANNEL_ID = "hifazat_shake_channel_v2"
         const val NOTIFICATION_ID = 1001
-        const val ACTION_START = "edu.pucit.rnstarter.START_SHAKE_DETECTION"
-        const val ACTION_STOP = "edu.pucit.rnstarter.STOP_SHAKE_DETECTION"
-        const val ACTION_SET_SENSITIVITY = "edu.pucit.rnstarter.SET_SENSITIVITY"
-        const val ACTION_RESTART_IF_NEEDED = "edu.pucit.rnstarter.RESTART_IF_NEEDED"
+        const val ACTION_START = "com.gfn.hifazat.START_SHAKE_DETECTION"
+        const val ACTION_STOP = "com.gfn.hifazat.STOP_SHAKE_DETECTION"
+        const val ACTION_SET_SENSITIVITY = "com.gfn.hifazat.SET_SENSITIVITY"
+        const val ACTION_RESTART_IF_NEEDED = "com.gfn.hifazat.RESTART_IF_NEEDED"
         const val EXTRA_SENSITIVITY = "sensitivity"
 
         private const val MIN_PEAK_INTERVAL_MS = 60L
